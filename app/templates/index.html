@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#10243a"><title>SENIMDI CONSULTING — Помощь с финансированием</title>
+  <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+  <header class="topbar"><a class="brand" href="/"><span class="brand-mark">S</span><span>SENIMDI <b>CONSULTING</b></span></a><a class="manager-link" href="/dashboard">Для менеджеров <span>↗</span></a></header>
+  <main class="layout">
+    <section class="intro">
+      <div class="eyebrow"><span class="live-dot"></span> КОНСУЛЬТАЦИИ ПО ФИНАНСИРОВАНИЮ</div>
+      <h1>Ваш бизнес.<br><span>Новые возможности.</span></h1>
+      <p class="intro-copy">Разберём варианты финансирования для ИП и ТОО. Поможем с заявкой и подготовкой документов.</p>
+      <div class="service-list"><div><span class="check">✓</span><span>Консультации по программам для бизнеса</span></div><div><span class="check">✓</span><span>Помощь с заявками и документами</span></div><div><span class="check">✓</span><span>Первичный ответ в удобном формате</span></div></div>
+      <p class="trust-note">Решение о финансировании принимает организация-кредитор. Одобрение не гарантируется.</p>
+    </section>
+    <section class="chat-card" aria-label="Чат с консультантом">
+      <div class="chat-heading"><button id="chat-back" class="chat-back" type="button" aria-label="Назад к предыдущему вопросу" hidden>←</button><div class="avatar">S</div><div><strong>Помощник SENIMDI</strong><small><span class="live-dot"></span> На связи</small></div><span class="secure">● Защищённый чат</span></div>
+      <div id="messages" class="messages" aria-live="polite"><div class="message bot"><span>Здравствуйте! Я виртуальный помощник SENIMDI CONSULTING. Помогу разобраться в услугах или оформить заявку. Чем могу помочь?</span><time>Сейчас</time></div><div class="quick-actions"><button data-message="Расскажите об услугах">Услуги</button><button data-message="Расскажите о программе Даму">Программа Даму</button><button data-message="Хочу оставить заявку">Оставить заявку</button></div></div>
+      <form id="chat-form" class="composer"><input id="chat-input" autocomplete="off" maxlength="2000" placeholder="Напишите сообщение…" aria-label="Ваше сообщение"><button aria-label="Отправить" type="submit">➤</button></form>
+      <div class="chat-foot">Не отправляйте ИИН, данные карты или пароли.</div>
+    </section>
+  </main>
+  <footer>© SENIMDI CONSULTING <span>Консультационная помощь для бизнеса</span></footer>
+  <script src="/static/js/chat.js" defer></script>
+</body>
+</html>

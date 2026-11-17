@@ -1,0 +1,46 @@
+# Local secrets; keep the checked-in template available.
+.env
+.env.*
+!.env.example
+
+# Local databases and exported customer data.
+*.db
+*.sqlite
+*.sqlite3
+data/*.csv
+data/*.xlsx
+data/*.jsonl
+data/private/
+data/personal/
+data/exports/
+exports/
+personal_data/
+customer_data/
+uploads/
+
+# Python environments, bytecode, and test artifacts.
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Frontend dependencies and IDE/editor files.
+node_modules/
+.idea/
+.vscode/
+.DS_Store
+
+# Logs, temporary files, and backups.
+*.log
+logs/
+*.tmp
+*.temp
+*.bak
+*.backup
+*.old
+*.orig
+*.swp
+*.swo
+*~
+backups/
