@@ -9,6 +9,7 @@ from app.config import settings
 from app.database import Base, get_db
 from app.main import app
 from app.services.conversation_service import sessions
+from app.services.lead_service import reset_lead_submission_limits
 from app import telegram
 
 
@@ -34,6 +35,7 @@ def client(monkeypatch):
     monkeypatch.setattr(settings, "telegram_chat_id", "")
     monkeypatch.setattr(telegram.httpx, "post", lambda *args, **kwargs: pytest.fail("Telegram should be disabled in baseline tests"))
     sessions.clear()
+    reset_lead_submission_limits()
     with TestClient(app) as test_client:
         test_client.db_session_factory = TestingSession
         yield test_client

@@ -36,6 +36,12 @@ def test_chat_fallback_without_openai_key(client):
     assert "менеджер" in unknown.json()["reply"].lower()
 
 
+def test_unknown_kazakh_question_falls_back_to_manager_in_kazakh(client):
+    response = client.post("/api/chat/message", json={"session_id": "faq-kk-unknown", "message": "Ертең нарықта не өзгереді?"})
+    assert response.status_code == 200
+    assert "менеджер" in response.json()["reply"].casefold()
+
+
 def test_faq_uses_russian_answer_for_russian_question(monkeypatch):
     monkeypatch.setattr(knowledge_base, "load_knowledge", lambda: {
         "items": [{"id": "services", "answer_ru": "Русский ответ", "answer_kk": "Қазақша жауап"}],
@@ -48,6 +54,34 @@ def test_faq_uses_kazakh_answer_for_kazakh_question(monkeypatch):
         "items": [{"id": "services", "answer_ru": "Русский ответ", "answer_kk": "Қазақша жауап"}],
     })
     assert knowledge_base.format_faq_reply("Қызметтеріңіз қандай?") == "Қазақша жауап"
+
+
+@pytest.mark.parametrize(("question", "expected_phrase"), [
+    ("Компанияңыз банк па?", "банк емес"),
+    ("Айналымсыз қаржыландыру мүмкін бе?", "Алдын ала материалдарда"),
+    ("Даму бағдарламасы бойынша шарттар қандай?", "менеджерден нақтылаңыз"),
+    ("Бизнеске қандай талаптар бар?", "қаржыландыру ұйымына байланысты"),
+    ("Қызметтеріңіз қандай?", "қаржыландыру мүмкіндіктері бойынша кеңес береміз"),
+])
+def test_important_kazakh_faq_topics_use_kazakh_text(question, expected_phrase):
+    reply = knowledge_base.format_faq_reply(question)
+    assert reply is not None
+    assert expected_phrase.casefold() in reply.casefold()
+    assert "Маңызды:" in reply or question.startswith("Қызмет") or question.startswith("Компания")
+
+
+def test_kazakh_damu_answer_does_not_repeat_unverified_rates():
+    reply = knowledge_base.format_faq_reply("Даму бағдарламасы бойынша шарттар қандай?")
+    assert reply is not None
+    assert "8%" not in reply and "7%" not in reply
+    assert "Маңызды:" in reply
+
+
+def test_russian_faq_keeps_russian_disclaimer():
+    reply = knowledge_base.format_faq_reply("Что известно о программе Даму?")
+    assert reply is not None
+    assert "Важно:" in reply
+    assert "Маңызды:" not in reply
 
 
 def test_missing_kazakh_faq_translation_uses_safe_chat_fallback(client, monkeypatch):
@@ -74,6 +108,28 @@ def test_chat_application_completes_and_saves_lead(client, manager_headers):
     transcript = detail["messages"]
     assert any(m["role"] == "user" and m["content"] == "Айгерим Тест" for m in transcript)
     assert any(m["role"] == "assistant" and "менеджер свяжется" in m["content"] for m in transcript)
+
+
+def test_chat_shows_friendly_rate_limit_and_keeps_application_retriable(client, manager_headers):
+    base = {
+        "full_name": "Демо Клиент Лимит",
+        "phone": "+7 700 000 00 07",
+        "business_type": "ИП",
+        "city": "Алматы",
+        "business_age": "2 года",
+        "requested_amount": 1_000_000,
+        "comments": "",
+    }
+    for purpose in ("Оборотные средства", "Оборудование", "Закупки"):
+        assert client.post("/api/leads", json={**base, "purpose": purpose}).status_code == 201
+
+    sid = "application-phone-rate-limit"
+    for message in ["Хочу оставить заявку", "Демо Клиент Лимит", "+7 700 000 00 07", "ИП", "Алматы", "2 года", "1 млн", "Новая услуга", "нет"]:
+        response = client.post("/api/chat/message", json={"session_id": sid, "message": message})
+    assert response.status_code == 200
+    assert response.json()["application_active"] is True
+    assert "слишком много заявок" in response.json()["reply"].casefold()
+    assert len(client.get("/api/leads", headers=manager_headers).json()) == 3
 
 
 def test_chat_back_edits_previous_answer_and_preserves_earlier_values(client, manager_headers):

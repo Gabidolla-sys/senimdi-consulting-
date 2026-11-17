@@ -18,7 +18,7 @@ def detect_language(message: str) -> str:
     distinctive = set(re.findall(r"[әіңғүұқөһ]", text))
     if len(distinctive) >= 2:
         return "kk"
-    if re.search(r"\b(?:қызмет\w*|қандай\w*|сіз\w*|өтінім\w*|қаржыландыру\w*|жоқ|керек)\b", text):
+    if re.search(r"\b(?:қызмет\w*|қандай\w*|сіз\w*|өтінім\w*|қаржыландыру\w*|жоқ|керек|компания(?:ңыз|мыз|сы|лары|ларыңыз))\b", text):
         return "kk"
     return "ru"
 
@@ -42,7 +42,7 @@ def format_faq_reply(message: str, language: str | None = None) -> str | None:
             body = item.get("answer_kk" if selected_language == "kk" else "answer_ru", "")
             if not body.strip():
                 return None
-            disclaimer = kb.get("disclaimer", "")
+            disclaimer = kb.get("disclaimer_kk" if selected_language == "kk" else "disclaimer", "")
             return f"{body}\n\n{disclaimer}" if item.get("requires_confirmation") else body
     return None
 

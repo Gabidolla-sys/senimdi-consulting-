@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
@@ -6,7 +6,7 @@ from app.config import settings
 from app.database import get_db
 from app.models import Lead, LeadNote
 from app.schemas import LeadCreate, LeadDetailOut, LeadNoteCreate, LeadNoteOut, LeadOut, LeadPatch
-from app.services.lead_service import create_lead
+from app.services.lead_service import LeadRateLimitError, create_lead
 
 router = APIRouter(prefix="/api/leads", tags=["leads"])
 
@@ -17,8 +17,16 @@ def require_manager(x_manager_password: str | None = Header(default=None)):
 
 
 @router.post("", response_model=LeadOut, status_code=201)
-def submit_lead(payload: LeadCreate, db: Session = Depends(get_db)):
-    return create_lead(db, payload)
+def submit_lead(payload: LeadCreate, request: Request, db: Session = Depends(get_db)):
+    try:
+        client_ip = request.client.host if request.client else None
+        return create_lead(db, payload, client_ip=client_ip)
+    except LeadRateLimitError as error:
+        raise HTTPException(
+            status_code=429,
+            detail="Слишком много заявок. Пожалуйста, подождите и попробуйте ещё раз.",
+            headers={"Retry-After": str(error.retry_after_seconds)},
+        ) from error
 
 
 @router.get("", response_model=list[LeadOut], dependencies=[Depends(require_manager)])

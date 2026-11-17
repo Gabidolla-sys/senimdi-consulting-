@@ -8,7 +8,7 @@ from app.schemas import LeadCreate
 from app.models import ConversationMessage
 from app.services.ai_service import answer_with_ai
 from app.services.knowledge_base import detect_language, format_faq_reply
-from app.services.lead_service import create_lead
+from app.services.lead_service import LeadRateLimitError, create_lead
 
 FIELDS = ["full_name", "phone", "business_type", "city", "business_age", "requested_amount", "purpose", "comments"]
 QUESTIONS_RU = ["Как вас зовут?", "Укажите номер телефона для связи.", "У вас ИП, ТОО или другой тип бизнеса?", "В каком вы городе?", "Как давно зарегистрирован бизнес?", "Какую сумму финансирования рассматриваете (в тенге)?", "На какие цели планируете финансирование?", "Есть ли дополнительные комментарии? Если нет, напишите «нет»." ]
@@ -79,7 +79,7 @@ def go_back(session_id: str) -> dict:
     return {"reply": reply, "application_active": True, "can_go_back": previous_step > 0}
 
 
-def handle_message(db: Session, session_id: str, message: str) -> dict:
+def handle_message(db: Session, session_id: str, message: str, client_ip: str | None = None) -> dict:
     state = sessions[session_id]
     text = message.strip()
     _record_message_for_state(state, "user", text)
@@ -112,7 +112,18 @@ def handle_message(db: Session, session_id: str, message: str) -> dict:
             return _reply(state, q, application_active=True, can_go_back=state["step"] > 0)
         answers = state["answers"]
         data = LeadCreate(**answers, conversation_summary=f"Заявка собрана через чат ({state['language']}).")
-        lead = create_lead(db, data)
+        try:
+            lead = create_lead(db, data, client_ip=client_ip)
+        except LeadRateLimitError as error:
+            state["step"] = 7
+            state["answers"].pop("comments", None)
+            wait_minutes = max(1, (error.retry_after_seconds + 59) // 60)
+            retry_message = (
+                f"Слишком много заявок с этого номера. Попробуйте ещё раз примерно через {wait_minutes} мин."
+                if ru else
+                f"Бұл нөмірден өтінім тым жиі жіберілді. Шамамен {wait_minutes} минуттан кейін қайталап көріңіз."
+            )
+            return _reply(state, retry_message, application_active=True, can_go_back=True)
         history = state.get("history", [])
         state["lead_id"] = lead.id
         db.add_all([ConversationMessage(lead_id=lead.id, role=role, content=content) for role, content in history])

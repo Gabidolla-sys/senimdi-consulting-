@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -9,8 +9,9 @@ router = APIRouter(prefix="/api/chat", tags=["chat"])
 
 
 @router.post("/message", response_model=ChatReply)
-def chat_message(payload: ChatMessage, db: Session = Depends(get_db)):
-    return handle_message(db, payload.session_id, payload.message)
+def chat_message(payload: ChatMessage, request: Request, db: Session = Depends(get_db)):
+    client_ip = request.client.host if request.client else None
+    return handle_message(db, payload.session_id, payload.message, client_ip=client_ip)
 
 
 @router.post("/back", response_model=ChatReply)

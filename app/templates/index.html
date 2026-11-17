@@ -18,7 +18,8 @@
     <section class="chat-card" aria-label="Чат с консультантом">
       <div class="chat-heading"><button id="chat-back" class="chat-back" type="button" aria-label="Назад к предыдущему вопросу" hidden>←</button><div class="avatar">S</div><div><strong>Помощник SENIMDI</strong><small><span class="live-dot"></span> На связи</small></div><span class="secure">● Защищённый чат</span></div>
       <div id="messages" class="messages" aria-live="polite"><div class="message bot"><span>Здравствуйте! Я виртуальный помощник SENIMDI CONSULTING. Помогу разобраться в услугах или оформить заявку. Чем могу помочь?</span><time>Сейчас</time></div><div class="quick-actions"><button data-message="Расскажите об услугах">Услуги</button><button data-message="Расскажите о программе Даму">Программа Даму</button><button data-message="Хочу оставить заявку">Оставить заявку</button></div></div>
-      <form id="chat-form" class="composer"><input id="chat-input" autocomplete="off" maxlength="2000" placeholder="Напишите сообщение…" aria-label="Ваше сообщение"><button aria-label="Отправить" type="submit">➤</button></form>
+      <form id="chat-form" class="composer"><input id="chat-input" autocomplete="off" maxlength="2000" placeholder="Напишите сообщение…" aria-label="Ваше сообщение" aria-describedby="privacy-notice"><button aria-label="Отправить" type="submit">➤</button></form>
+      <p id="privacy-notice" class="privacy-notice" role="note">Нажимая кнопку отправки, вы соглашаетесь на обработку указанных контактных данных для консультации по вашему обращению. Не указывайте данные банковских карт, пароли и коды подтверждения.</p>
       <div class="chat-foot">Не отправляйте ИИН, данные карты или пароли.</div>
     </section>
   </main>

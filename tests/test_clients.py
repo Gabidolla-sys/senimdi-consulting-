@@ -60,7 +60,10 @@ def test_client_routes_require_manager_auth(client):
 
 
 def test_main_pages_and_crm_scripts_are_served(client):
-    assert client.get("/").status_code == 200
+    home = client.get("/")
+    assert home.status_code == 200
+    assert "Нажимая кнопку отправки" in home.text
+    assert "Не указывайте данные банковских карт, пароли и коды подтверждения" in home.text
     assert client.get("/dashboard").status_code == 200
     assert client.get("/static/js/dashboard.js").status_code == 200
 

@@ -27,11 +27,12 @@ def format_lead_notification(lead: Lead) -> str:
         f"<b>Имя:</b> {value(lead.full_name)}",
         f"<b>Телефон:</b> {value(lead.phone)}",
         f"<b>Бизнес:</b> {value(lead.business_type)}",
-        f"<b>Сумма:</b> {value(f'{lead.requested_amount:,}'.replace(',', ' '))} ₸",
         f"<b>Город:</b> {value(lead.city)}",
     ]
+    if lead.requested_amount is not None and lead.requested_amount > 0:
+        rows.append(f"<b>Сумма финансирования:</b> {value(f'{lead.requested_amount:,}'.replace(',', ' '))} ₸")
     if lead.purpose and lead.purpose.strip():
-        rows.append(f"<b>Цель:</b> {value(lead.purpose)}")
+        rows.append(f"<b>Интересующая услуга / цель:</b> {value(lead.purpose)}")
     rows.extend([
         f"<b>Приоритет:</b> {value(lead.priority)}",
         f"<b>Создана:</b> {value(date_text)}",
@@ -45,7 +46,12 @@ def send_telegram_notification(lead: Lead) -> bool:
     token = settings.telegram_bot_token
     chat_id = settings.telegram_chat_id
     if not token or not chat_id:
-        logger.info("Telegram notification skipped: Telegram is not configured")
+        missing = []
+        if not token:
+            missing.append("TELEGRAM_BOT_TOKEN")
+        if not chat_id:
+            missing.append("TELEGRAM_CHAT_ID")
+        logger.warning("Telegram notification skipped: missing configuration for %s", ", ".join(missing))
         return False
 
     url = f"https://api.telegram.org/bot{token}/sendMessage"
@@ -57,15 +63,52 @@ def send_telegram_notification(lead: Lead) -> bool:
     }
     try:
         response = httpx.post(url, json=payload, timeout=TELEGRAM_TIMEOUT_SECONDS)
-        response.raise_for_status()
-        body = response.json()
-        if not body.get("ok"):
-            raise RuntimeError("Telegram API rejected the notification")
-        return True
-    except Exception as exc:
-        # Do not include request/URL details: the Bot API token is part of its URL.
-        logger.warning("Telegram notification failed (%s)", type(exc).__name__)
+    except httpx.TimeoutException:
+        logger.error("Telegram request timed out lead_id=%s timeout_seconds=%s", lead.id, TELEGRAM_TIMEOUT_SECONDS)
         return False
+    except httpx.HTTPError as exc:
+        logger.error("Telegram transport error=%s lead_id=%s", type(exc).__name__, lead.id)
+        return False
+    except Exception as exc:
+        # Do not log exception text or traceback: request URLs contain the bot token.
+        logger.error("Telegram request failed error=%s lead_id=%s", type(exc).__name__, lead.id)
+        return False
+
+    if response.status_code >= 400:
+        if response.status_code == 401:
+            reason = "authentication_rejected"
+        elif response.status_code == 403:
+            reason = "forbidden"
+        elif response.status_code == 429:
+            reason = "rate_limited"
+        elif response.status_code >= 500:
+            reason = "telegram_server_error"
+        else:
+            reason = "request_rejected"
+        logger.warning("Telegram HTTP error status=%s reason=%s lead_id=%s", response.status_code, reason, lead.id)
+        return False
+
+    try:
+        body = response.json()
+    except (ValueError, TypeError):
+        logger.warning("Telegram returned invalid JSON lead_id=%s", lead.id)
+        return False
+    if not isinstance(body, dict) or body.get("ok") is not True:
+        error_code = body.get("error_code") if isinstance(body, dict) else None
+        if not isinstance(error_code, int):
+            error_code = "unknown"
+        description = str(body.get("description", "")).casefold() if isinstance(body, dict) else ""
+        if "chat not found" in description:
+            reason = "chat_not_found"
+        elif "blocked" in description:
+            reason = "bot_blocked_or_forbidden"
+        else:
+            reason = "api_rejected"
+        logger.warning("Telegram API rejected notification error_code=%s reason=%s lead_id=%s", error_code, reason, lead.id)
+        return False
+
+    logger.info("Telegram API accepted notification lead_id=%s", lead.id)
+    return True
 
 
 def send_task_notification(task: Task, kind: str) -> bool:

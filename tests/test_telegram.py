@@ -1,6 +1,9 @@
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
+import httpx
+import pytest
+
 from app.config import settings
 from app.telegram import format_lead_notification, send_task_notification, send_telegram_notification
 
@@ -34,14 +37,20 @@ def test_notification_message_has_required_content_and_html_escaping():
     assert "№ заявки" in message
 
 
-def test_successful_send_uses_html_and_timeout(monkeypatch):
+def test_notification_omits_amount_when_not_provided():
+    message = format_lead_notification(sample_lead(requested_amount=None, purpose=""))
+    assert "Сумма финансирования" not in message
+    assert "Интересующая услуга / цель" not in message
+
+
+def test_successful_send_uses_html_timeout_and_safe_log(monkeypatch, caplog):
+    caplog.set_level("INFO", logger="app.telegram")
     monkeypatch.setattr(settings, "telegram_bot_token", "test-token")
     monkeypatch.setattr(settings, "telegram_chat_id", "12345")
     calls = []
 
     class Response:
-        def raise_for_status(self):
-            pass
+        status_code = 200
 
         def json(self):
             return {"ok": True, "result": {}}
@@ -58,6 +67,10 @@ def test_successful_send_uses_html_and_timeout(monkeypatch):
     assert kwargs["json"]["chat_id"] == "12345"
     assert kwargs["timeout"] > 0
     assert "Айгерим &lt;Тест&gt;" in kwargs["json"]["text"]
+    assert "Telegram API accepted notification" in caplog.text
+    assert "test-token" not in caplog.text
+    assert "+7 700" not in caplog.text
+    assert "Айгерим" not in caplog.text
 
 
 def test_telegram_not_configured_skips_request(monkeypatch):
@@ -66,19 +79,69 @@ def test_telegram_not_configured_skips_request(monkeypatch):
     assert send_telegram_notification(sample_lead()) is False
 
 
-def test_telegram_api_error_is_reported_as_failed_send(monkeypatch):
+@pytest.mark.parametrize(("token", "chat_id", "missing_name"), [
+    ("", "", "TELEGRAM_BOT_TOKEN"),
+    ("mock-token", "", "TELEGRAM_CHAT_ID"),
+    ("", "mock-chat", "TELEGRAM_BOT_TOKEN"),
+])
+def test_missing_telegram_configuration_is_logged_without_values(monkeypatch, caplog, token, chat_id, missing_name):
+    monkeypatch.setattr(settings, "telegram_bot_token", token)
+    monkeypatch.setattr(settings, "telegram_chat_id", chat_id)
+    monkeypatch.setattr("app.telegram.httpx.post", lambda *args, **kwargs: pytest.fail("Telegram must not be called"))
+    assert send_telegram_notification(sample_lead()) is False
+    assert missing_name in caplog.text
+    if token:
+        assert token not in caplog.text
+    if chat_id:
+        assert chat_id not in caplog.text
+
+
+def test_telegram_timeout_is_logged_without_request_url_or_personal_data(monkeypatch, caplog):
+    secret_token = "mock-secret-token-must-not-be-logged"
+    monkeypatch.setattr(settings, "telegram_bot_token", secret_token)
+    monkeypatch.setattr(settings, "telegram_chat_id", "mock-private-chat")
+
+    def timeout(*args, **kwargs):
+        raise httpx.ReadTimeout(f"timed out requesting bot{secret_token}/sendMessage")
+
+    monkeypatch.setattr("app.telegram.httpx.post", timeout)
+    assert send_telegram_notification(sample_lead()) is False
+    assert "timed out" in caplog.text
+    assert secret_token not in caplog.text
+    assert "Айгерим" not in caplog.text
+    assert "+7 700" not in caplog.text
+
+
+def test_telegram_api_error_is_reported_as_failed_send_without_personal_data(monkeypatch, caplog):
     monkeypatch.setattr(settings, "telegram_bot_token", "test-token")
     monkeypatch.setattr(settings, "telegram_chat_id", "12345")
 
     class Response:
-        def raise_for_status(self):
-            pass
+        status_code = 200
 
         def json(self):
             return {"ok": False, "description": "chat not found"}
 
     monkeypatch.setattr("app.telegram.httpx.post", lambda *args, **kwargs: Response())
     assert send_telegram_notification(sample_lead()) is False
+    assert "chat_not_found" in caplog.text
+    assert "test-token" not in caplog.text
+    assert "Айгерим" not in caplog.text
+
+
+def test_telegram_http_error_logs_status_without_token(monkeypatch, caplog):
+    secret_token = "mock-http-token-must-not-be-logged"
+    monkeypatch.setattr(settings, "telegram_bot_token", secret_token)
+    monkeypatch.setattr(settings, "telegram_chat_id", "mock-chat")
+
+    class Response:
+        status_code = 401
+
+    monkeypatch.setattr("app.telegram.httpx.post", lambda *args, **kwargs: Response())
+    assert send_telegram_notification(sample_lead()) is False
+    assert "status=401" in caplog.text
+    assert "authentication_rejected" in caplog.text
+    assert secret_token not in caplog.text
 
 
 def test_telegram_failure_does_not_prevent_lead_persistence(client, monkeypatch):
@@ -101,6 +164,50 @@ def test_telegram_failure_does_not_prevent_lead_persistence(client, monkeypatch)
     })
     assert response.status_code == 201
     assert response.json()["id"] > 0
+    assert len(client.get("/api/leads", headers={"X-Manager-Password": "test-secret"}).json()) == 1
+
+
+def test_repeat_submission_returns_existing_lead_without_duplicate_telegram(client, monkeypatch):
+    monkeypatch.setattr(settings, "telegram_bot_token", "mock-token")
+    monkeypatch.setattr(settings, "telegram_chat_id", "mock-chat")
+    attempts = []
+    monkeypatch.setattr("app.services.lead_service.send_telegram_notification", lambda lead: attempts.append(lead.id) or True)
+    payload = {
+        "full_name": "Демо Клиент Повтор",
+        "phone": "+7 700 000 00 04",
+        "business_type": "ИП",
+        "city": "Алматы",
+        "business_age": "2 года",
+        "requested_amount": 5_000_000,
+        "purpose": "Закупка оборудования",
+        "comments": "Перезвонить",
+    }
+    first = client.post("/api/leads", json=payload)
+    second = client.post("/api/leads", json=payload)
+    assert first.status_code == second.status_code == 201
+    assert first.json()["id"] == second.json()["id"]
+    assert attempts == [first.json()["id"]]
+    assert len(client.get("/api/leads", headers={"X-Manager-Password": "test-secret"}).json()) == 1
+
+
+def test_phone_rate_limit_returns_readable_429(client):
+    base = {
+        "full_name": "Демо Клиент Лимит",
+        "phone": "+7 700 000 00 06",
+        "business_type": "ИП",
+        "city": "Алматы",
+        "business_age": "2 года",
+        "requested_amount": 5_000_000,
+        "comments": "",
+    }
+    for purpose in ("Оборотные средства", "Оборудование", "Закупки"):
+        response = client.post("/api/leads", json={**base, "purpose": purpose})
+        assert response.status_code == 201
+    limited = client.post("/api/leads", json={**base, "purpose": "Другой запрос"})
+    assert limited.status_code == 429
+    assert "слишком много заявок" in limited.json()["detail"].casefold()
+    assert int(limited.headers["Retry-After"]) > 0
+    assert len(client.get("/api/leads", headers={"X-Manager-Password": "test-secret"}).json()) == 3
 
 
 def test_task_telegram_message_uses_mock_api_and_escapes_user_text(monkeypatch):
